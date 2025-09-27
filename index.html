@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Image Caption Generator</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Apply Inter font */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background-color: #111827; /* Dark background for modern feel */
+            padding: 1rem;
+        }
+
+        /* Custom spinner animation */
+        .spinner {
+            border: 4px solid rgba(255, 255, 255, 0.3);
+            border-top: 4px solid #3B82F6; /* Blue border for visibility */
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="app" class="w-full max-w-4xl bg-gray-800 shadow-2xl rounded-xl p-8 lg:p-12 transition-all duration-300">
+        <!-- Header -->
+        <header class="mb-8 text-center">
+            <h1 class="text-3xl font-bold text-white mb-2">Generate Captions with AI</h1>
+            <p class="text-gray-400">Upload an image below and let the model generate a compelling, descriptive caption.</p>
+        </header>
+
+        <!-- Main Content Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+
+            <!-- 1. Image Upload & Preview Section -->
+            <section class="lg:order-1">
+                <h2 class="text-xl font-semibold text-white mb-4">Image Uploader</h2>
+
+                <!-- Image Dropzone -->
+                <div id="dropzone" class="border-2 border-dashed border-gray-600 rounded-lg p-6 text-center cursor-pointer hover:border-blue-500 transition duration-150">
+                    <input type="file" id="fileInput" class="hidden" accept="image/*">
+                    <!-- Upload Icon (Inline SVG) -->
+                    <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mx-auto text-gray-400 mb-2">
+                        <path d="M4 14.899A7 7 0 0 1 15.7 13.9a3.5 3.5 0 0 1 3.5 3.5v1.5M12 16l-4-4m0 0l4-4m-4 4h8"/>
+                    </svg>
+                    <p class="text-white font-medium">Drag & drop or <span class="text-blue-400 underline">click to upload</span></p>
+                    <p class="text-xs text-gray-500 mt-1">PNG, JPG, up to 10MB</p>
+                </div>
+
+                <!-- Image Preview -->
+                <div id="imagePreviewContainer" class="mt-6 hidden">
+                    <h3 class="text-lg font-medium text-white mb-3">Preview</h3>
+                    <img id="imagePreview" class="w-full max-h-96 object-contain rounded-lg shadow-lg border border-gray-700" alt="Image preview">
+                </div>
+
+                <!-- Action Button -->
+                <div class="mt-8">
+                    <button id="captionButton" class="w-full flex items-center justify-center bg-blue-600 text-white font-bold py-3 rounded-lg shadow-md hover:bg-blue-700 transition duration-150 disabled:opacity-50" disabled>
+                        <span id="buttonText">Generate Caption</span>
+                        <div id="loadingSpinner" class="hidden spinner ml-3"></div>
+                    </button>
+                </div>
+                <div id="errorBox" class="mt-4 text-red-400 hidden p-3 bg-red-900/30 rounded-lg"></div>
+            </section>
+
+            <!-- 2. Result Section -->
+            <section class="lg:order-2">
+                <h2 class="text-xl font-semibold text-white mb-4">Generated Caption</h2>
+
+                <!-- Caption Output Area -->
+                <div id="captionOutput" class="min-h-[150px] bg-gray-700 rounded-lg p-6 flex flex-col justify-center items-center text-center shadow-inner">
+                    <p class="text-gray-400 italic" id="captionPlaceholder">Your AI-generated caption will appear here after processing.</p>
+                    <p class="text-white text-lg font-medium hidden" id="generatedCaption"></p>
+                </div>
+
+                <!-- Copy Button -->
+                <div class="mt-4">
+                    <button id="copyButton" class="w-full bg-gray-600 text-white font-semibold py-2 rounded-lg hover:bg-gray-500 transition duration-150 disabled:opacity-50" disabled>
+                        Copy Caption
+                    </button>
+                    <p id="copyMessage" class="text-green-400 text-sm mt-2 hidden">Copied to clipboard!</p>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <script>
+        const dropzone = document.getElementById('dropzone');
+        const fileInput = document.getElementById('fileInput');
+        const imagePreviewContainer = document.getElementById('imagePreviewContainer');
+        const imagePreview = document.getElementById('imagePreview');
+        const captionButton = document.getElementById('captionButton');
+        const buttonText = document.getElementById('buttonText');
+        const loadingSpinner = document.getElementById('loadingSpinner');
+        const captionOutput = document.getElementById('captionOutput');
+        const captionPlaceholder = document.getElementById('captionPlaceholder');
+        const generatedCaption = document.getElementById('generatedCaption');
+        const copyButton = document.getElementById('copyButton');
+        const copyMessage = document.getElementById('copyMessage');
+        const errorBox = document.getElementById('errorBox');
+
+        let currentFile = null;
+
+        // --- File Handling Functions ---
+
+        const handleFile = (file) => {
+            currentFile = null;
+            errorBox.classList.add('hidden');
+            copyButton.disabled = true;
+            generatedCaption.classList.add('hidden');
+            captionPlaceholder.classList.remove('hidden');
+
+            if (!file) return;
+
+            if (!file.type.startsWith('image/')) {
+                displayError("Please upload a valid image file (PNG, JPG, JPEG).");
+                return;
+            }
+
+            if (file.size > 10 * 1024 * 1024) {
+                displayError("File size exceeds the 10MB limit.");
+                return;
+            }
+
+            currentFile = file;
+            captionButton.disabled = false;
+            
+            // Display preview
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                imagePreview.src = e.target.result;
+                imagePreviewContainer.classList.remove('hidden');
+            };
+            reader.readAsDataURL(file);
+        };
+
+        const displayError = (message) => {
+            errorBox.textContent = `Error: ${message}`;
+            errorBox.classList.remove('hidden');
+        };
+
+        // --- Event Listeners for Upload ---
+
+        // Click to select file
+        dropzone.addEventListener('click', () => fileInput.click());
+
+        // File input change
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFile(e.target.files[0]);
+            }
+        });
+
+        // Drag and Drop functionality
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            dropzone.addEventListener(eventName, preventDefaults, false);
+            document.body.addEventListener(eventName, preventDefaults, false);
+        });
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropzone.addEventListener(eventName, () => dropzone.classList.add('bg-gray-700'), false);
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropzone.addEventListener(eventName, () => dropzone.classList.remove('bg-gray-700'), false);
+        });
+
+        dropzone.addEventListener('drop', (e) => {
+            const dt = e.dataTransfer;
+            const file = dt.files[0];
+            handleFile(file);
+        }, false);
+
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+
+        // --- ML Model Simulation and Interaction ---
+
+        /**
+         * Simulates a call to the ML model API.
+         * REPLACE THIS FUNCTION WITH YOUR ACTUAL FETCH/AXIOS CALL.
+         */
+        const simulateMlApiCall = (file) => {
+            return new Promise((resolve) => {
+                // Simulate network latency and processing time (e.g., 2 seconds)
+                setTimeout(() => {
+                    // In a real app, you would parse the image and get the real caption.
+                    // Here is a mock response.
+                    const mockCaption = "A stunning display of modern machine learning, capturing the essence of the moment with unparalleled digital precision.";
+                    resolve(mockCaption);
+                }, 2000);
+            });
+        };
+
+        captionButton.addEventListener('click', async () => {
+            if (!currentFile) {
+                displayError("Please select an image first.");
+                return;
+            }
+
+            // 1. Set Loading State
+            captionButton.disabled = true;
+            buttonText.textContent = 'Processing...';
+            loadingSpinner.classList.remove('hidden');
+            generatedCaption.classList.add('hidden');
+            captionPlaceholder.classList.remove('hidden');
+            copyButton.disabled = true;
+            copyMessage.classList.add('hidden');
+            errorBox.classList.add('hidden');
+
+            try {
+                // 2. Call the (simulated) ML API
+                const caption = await simulateMlApiCall(currentFile);
+
+                // 3. Display Result
+                generatedCaption.textContent = caption;
+                generatedCaption.classList.remove('hidden');
+                captionPlaceholder.classList.add('hidden');
+                copyButton.disabled = false;
+
+            } catch (error) {
+                console.error("Caption generation failed:", error);
+                displayError("Failed to generate caption. Please check the console for details.");
+            } finally {
+                // 4. Reset Button State
+                buttonText.textContent = 'Generate Caption';
+                loadingSpinner.classList.add('hidden');
+                captionButton.disabled = false;
+            }
+        });
+
+        // --- Copy to Clipboard Functionality ---
+
+        copyButton.addEventListener('click', () => {
+            const textToCopy = generatedCaption.textContent;
+
+            // Use execCommand('copy') as navigator.clipboard may not work in iframes
+            const tempInput = document.createElement('textarea');
+            tempInput.value = textToCopy;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+
+            // Show confirmation message
+            copyMessage.classList.remove('hidden');
+            setTimeout(() => copyMessage.classList.add('hidden'), 2000);
+        });
+    </script>
+</body>
+</html>
